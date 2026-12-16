@@ -158,6 +158,14 @@ WHERE status = 'overdue'
   AND next_due_date >= DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+01:00'));
 ```
 
+## LP-109
+
+Root cause: `checkKarma` stores every result in memory and returns it forever, with no time limit on the call. Signup waits on that call for the email and the phone. When Karma accepts the connection and never answers, the request sits there. A clear result from yesterday is still treated as a reason to lend.
+
+Why this fix: the call gives up after 4 seconds, so signup can answer inside 5 seconds, and a stored result is reused only while it is under an hour old. A later lending check asks Karma again. If that call fails, the old clear result is not used. Skipping the check when Karma is down would open accounts and loans with no answer. Caching for a day would keep lending on a result that is no longer a decision.
+
+Data already wrong: the stored results live in the API process, not in the database. A hung signup did not create a user. There is no row that records which loan was approved on an old clear result, so there is nothing to reverse.
+
 ## Not fixed yet
 
-Still open, in this order: LP-109, LP-105, LP-107. Next is LP-109: signup can hang on Karma, and a Karma result older than one hour can still be used to lend.
+Still open, in this order: LP-105, LP-107. Next is LP-105: transaction history is slow for accounts with many rows.

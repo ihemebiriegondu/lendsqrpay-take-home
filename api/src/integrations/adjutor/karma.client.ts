@@ -16,16 +16,24 @@ interface KarmaResponse {
   data: { karma_identity: string; reason: string | null } | null;
 }
 
+const LOOKUP_TIMEOUT_MS = 4_000;
+const RESULT_MAX_AGE_MS = 60 * 60 * 1000;
+
 const http = axios.create({
   baseURL: config.adjutor.baseUrl,
   headers: { Authorization: `Bearer ${config.adjutor.apiKey}`, Accept: 'application/json' },
+  timeout: LOOKUP_TIMEOUT_MS,
 });
 
 const lookups = new Map<string, KarmaResult>();
 
+function isCurrent(result: KarmaResult): boolean {
+  return clock.now().getTime() - Date.parse(result.checkedAt) <= RESULT_MAX_AGE_MS;
+}
+
 export async function checkKarma(identity: string): Promise<KarmaResult> {
   const cached = lookups.get(identity);
-  if (cached) {
+  if (cached && isCurrent(cached)) {
     return cached;
   }
 
