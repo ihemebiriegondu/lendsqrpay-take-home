@@ -136,6 +136,28 @@ Why this fix: the handler now always lists the wallet on the session. The page c
 
 Data already wrong: this was a read. Balances and ledger rows were not changed. There is nothing to repair.
 
+## LP-104
+
+Root cause: the overdue sweep treats `next_due_date < NOW()` as late, and `isPastDue` treats midnight UTC on that date as already past. `NOW()` is the database clock. A date compared with a datetime is midnight at the start of that date. Lagos is an hour ahead of UTC, so from 01:00 on the due date the loan is marked overdue and the instalment is flagged overdue. The borrower still has the rest of that Lagos day to pay.
+
+Why this fix: both checks use the Lagos calendar date from `clock.now()`. The loan stays active through that whole day and becomes overdue when the next Lagos day starts. Comparing `NOW()` in a Lagos session would still mark the loan late a minute after midnight, and it would ignore the application clock.
+
+Data already wrong: a loan whose status is overdue while `next_due_date` is still today or later in Lagos was marked early. Set those back to active. Do not change the ledger or the schedule. Instalment badges are calculated when the loan is read, so they follow this code without a rewrite. Loans whose due date is already before today stay overdue.
+
+```sql
+SELECT id, reference, status, next_due_date
+FROM loans
+WHERE status = 'overdue'
+  AND next_due_date >= DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+01:00'));
+```
+
+```sql
+UPDATE loans
+SET status = 'active'
+WHERE status = 'overdue'
+  AND next_due_date >= DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+01:00'));
+```
+
 ## Not fixed yet
 
-Still open, in this order: LP-104, LP-109, LP-105, LP-107. Next is LP-104: a loan can be marked overdue during its Lagos due date.
+Still open, in this order: LP-109, LP-105, LP-107. Next is LP-109: signup can hang on Karma, and a Karma result older than one hour can still be used to lend.

@@ -16,10 +16,15 @@ export function toDateString(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
-export function parseDateString(value: string): Date {
-  return new Date(`${value}T00:00:00.000Z`);
+export function lagosDateString(now: Date = clock.now()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: BUSINESS_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
 }
 
 export function isPastDue(dueDate: string, now: Date = clock.now()): boolean {
-  return parseDateString(dueDate).getTime() < now.getTime();
+  return lagosDateString(now) > dueDate;
 }
