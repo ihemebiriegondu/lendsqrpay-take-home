@@ -23,6 +23,12 @@ export interface LedgerEntryRow extends Required<LedgerEntryInput> {
   created_at: Date;
 }
 
+export interface LedgerPageRow extends LedgerEntryRow {
+  counterparty_first_name: string | null;
+  counterparty_last_name: string | null;
+  counterparty_account_number: string | null;
+}
+
 export async function insertLedgerEntries(entries: LedgerEntryInput[], conn: Executor = db): Promise<void> {
   if (entries.length === 0) {
     return;
@@ -38,9 +44,13 @@ export interface LedgerPageQuery {
 }
 
 export async function listLedgerEntries({ walletId, page, limit, sort }: LedgerPageQuery) {
-  const rows = await db<LedgerEntryRow>('ledger_entries as le')
+  const direction = sort === 'ASC' ? 'asc' : 'desc';
+  const rows = await db<LedgerPageRow>('ledger_entries as le')
+    .leftJoin('wallets as cw', 'cw.id', 'le.counterparty_wallet_id')
+    .leftJoin('users as cu', 'cu.id', 'cw.user_id')
     .where('le.wallet_id', walletId)
-    .orderByRaw(`le.created_at ${sort}, le.id ${sort}`)
+    .orderBy('le.created_at', direction)
+    .orderBy('le.id', direction)
     .limit(limit)
     .offset((page - 1) * limit)
     .select(
@@ -52,6 +62,9 @@ export async function listLedgerEntries({ walletId, page, limit, sort }: LedgerP
       'le.counterparty_wallet_id',
       'le.narration',
       'le.created_at',
+      'cu.first_name as counterparty_first_name',
+      'cu.last_name as counterparty_last_name',
+      'cw.account_number as counterparty_account_number',
     );
 
   const countRow = await db('ledger_entries').where('wallet_id', walletId).count<{ total: number }[]>({ total: '*' });

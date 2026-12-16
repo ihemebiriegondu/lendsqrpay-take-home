@@ -166,6 +166,14 @@ Why this fix: the call gives up after 4 seconds, so signup can answer inside 5 s
 
 Data already wrong: the stored results live in the API process, not in the database. A hung signup did not create a user. There is no row that records which loan was approved on an old clear result, so there is nothing to reverse.
 
+## LP-105
+
+Root cause: `GET /wallet/transactions` filters `ledger_entries` by wallet and sorts by `created_at` and `id`, and that table has no index for those columns. MySQL reads the whole ledger, about 50,000 rows in the seeded snapshot, and filesorts it. The page then looks up the other party on each row with its own query.
+
+Why this fix: an index on `(wallet_id, created_at, id)` lets one page come off that index, and the other party's name is joined in the same read. A cache of the page would go stale the next time money moved, and it would not help the first load. The index is a secondary index. MySQL 8 builds it on the live table while the previous API is still serving. It does not rewrite ledger rows.
+
+Data already wrong: the rows are the money that moved. There is nothing to correct.
+
 ## Not fixed yet
 
-Still open, in this order: LP-105, LP-107. Next is LP-105: transaction history is slow for accounts with many rows.
+Still open: LP-107. Next is LP-107: the home page can keep showing a balance after the wallet has changed.

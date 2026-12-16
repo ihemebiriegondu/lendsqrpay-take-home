@@ -28,22 +28,21 @@ export async function getWalletTransactions(user: AuthenticatedUser, query: Tran
     sort: query.sort.toUpperCase(),
   });
 
-  const items = [];
-  for (const row of rows) {
-    const counterparty = row.counterparty_wallet_id ? await findWalletOwner(row.counterparty_wallet_id) : undefined;
-    items.push({
-      id: row.id,
-      direction: row.direction,
-      amount: row.amount,
-      category: row.category,
-      reference: row.reference,
-      narration: row.narration,
-      counterparty: counterparty
-        ? { name: `${counterparty.first_name} ${counterparty.last_name}`, accountNumber: counterparty.account_number }
-        : null,
-      createdAt: row.created_at,
-    });
-  }
+  const items = rows.map((row) => ({
+    id: row.id,
+    direction: row.direction,
+    amount: row.amount,
+    category: row.category,
+    reference: row.reference,
+    narration: row.narration,
+    counterparty: row.counterparty_account_number
+      ? {
+          name: `${row.counterparty_first_name} ${row.counterparty_last_name}`,
+          accountNumber: row.counterparty_account_number,
+        }
+      : null,
+    createdAt: row.created_at,
+  }));
 
   return {
     items,
