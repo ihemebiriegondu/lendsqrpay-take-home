@@ -69,6 +69,38 @@ Why this fix: the repayment now locks the wallet and then the loan, the same ord
 
 Data already wrong: the deadlock aborts the victim transaction, so the failed repayment did not commit a debit and the failed credit did not commit a balance. There is no balance to put back and no ledger row to reverse.
 
+## LP-108
+
+Root cause: `applyForLoan` looks for an open loan with a plain read, then locks the wallet and inserts. Two applications that overlap both see no open loan, and both disburse. The second request only fails when it arrives after the first one has committed.
+
+Why this fix: the wallet is locked before that read, so the second application waits and then sees the loan the first one committed. A unique index on the borrower would also stop the second insert, but four borrowers already have two open loans, so the migration would fail on live data. A unique index on `user_id` alone would also block a new loan after an old one is closed.
+
+Data already wrong: the seeded snapshot has four borrowers with two active loans each (`duplicateLoanUserIds`: 4127, 9154, 16630, 29871). Both disbursements are real credits. Do not delete the later loan or its ledger row. Leave both open and collect them. Once this version is the only one approving loans, a new application is refused while either loan is still open.
+
+List every borrower who still has more than one open loan, and both loans:
+
+```sql
+SELECT
+  l.user_id,
+  l.id,
+  l.reference,
+  l.status,
+  l.principal,
+  l.total_repayable,
+  l.amount_paid,
+  l.disbursed_at
+FROM loans l
+INNER JOIN (
+  SELECT user_id
+  FROM loans
+  WHERE status IN ('active', 'overdue')
+  GROUP BY user_id
+  HAVING COUNT(*) > 1
+) duplicated ON duplicated.user_id = l.user_id
+WHERE l.status IN ('active', 'overdue')
+ORDER BY l.user_id, l.disbursed_at, l.id;
+```
+
 ## Not fixed yet
 
-Still open, in this order: LP-108, LP-103, LP-106, LP-104, LP-109, LP-105, LP-107. Next is LP-108: two loan applications sent together can both be approved.
+Still open, in this order: LP-103, LP-106, LP-104, LP-109, LP-105, LP-107. Next is LP-103: a repayment schedule can show instalments that do not add up to the total repayable.
