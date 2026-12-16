@@ -128,6 +128,14 @@ HAVING drift <> 0
 ORDER BY l.id;
 ```
 
+## LP-106
+
+Root cause: `GET /wallet/transactions` takes `walletId` from the query string and lists that wallet. The signed-in user's own wallet is used only when the parameter is left off. The home page sends the id from the browser session, so changing it to another wallet returns that customer's ledger, including amounts, narrations, and who they paid.
+
+Why this fix: the handler now always lists the wallet on the session. The page can keep sending `walletId`; it is no longer read. Checking that the id matches the session and returning 404 otherwise would still leave a parameter that means "whose book to open." Hiding the rows in the browser would leave the same request working from anywhere else.
+
+Data already wrong: this was a read. Balances and ledger rows were not changed. There is nothing to repair.
+
 ## Not fixed yet
 
-Still open, in this order: LP-106, LP-104, LP-109, LP-105, LP-107. Next is LP-106: transaction history can include another customer's rows.
+Still open, in this order: LP-104, LP-109, LP-105, LP-107. Next is LP-104: a loan can be marked overdue during its Lagos due date.
