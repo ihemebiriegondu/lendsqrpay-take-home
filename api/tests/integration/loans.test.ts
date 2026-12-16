@@ -49,6 +49,36 @@ describe('loans', () => {
     expect(second.body.error.code).toBe('ACTIVE_LOAN_EXISTS');
   });
 
+  it('approves only one loan when two applications are sent together', async () => {
+    const borrower = await createUserWithWallet(0);
+    const hold = await db.transaction();
+    try {
+      await hold('wallets').where({ id: borrower.user.walletId }).forUpdate().first();
+
+      const send = () =>
+        request(app)
+          .post('/loans')
+          .set('Authorization', `Bearer ${borrower.token}`)
+          .send({ principal: 30_000, tenureMonths: 2 });
+
+      const first = send();
+      await pause(400);
+      const second = send();
+      await pause(400);
+      await hold.commit();
+
+      const [a, b] = await Promise.all([first, second]);
+      const statuses = [a.status, b.status].sort();
+      expect(statuses).toEqual([201, 409]);
+      const rejected = a.status === 409 ? a : b;
+      expect(rejected.body.error.code).toBe('ACTIVE_LOAN_EXISTS');
+      expect(await db('loans').where({ user_id: borrower.user.id })).toHaveLength(1);
+      expect(await walletBalance(borrower.user.walletId)).toBe(30_000);
+    } finally {
+      if (!hold.isCompleted()) await hold.rollback();
+    }
+  });
+
   it('applies a repayment to the schedule', async () => {
     const borrower = await createUserWithWallet(0);
     const loan = await request(app)
