@@ -174,6 +174,14 @@ Why this fix: an index on `(wallet_id, created_at, id)` lets one page come off t
 
 Data already wrong: the rows are the money that moved. There is nothing to correct.
 
+## LP-107
+
+Root cause: every query on the dashboard is treated as fresh for 60 seconds, and focusing the window does not load it again. Home paints the balance and the transaction list from that copy. A salary credit, or a transfer made somewhere else, changes the wallet while the page keeps the old number. Opening Home again inside that minute shows the same copy.
+
+Why this fix: the balance and the transaction list are stale immediately, and focusing the window loads them again. Coming back to Home does too. Leaving the 60 second copy in place and polling every few seconds would keep asking while the tab sits in the foreground, and it would still be wrong for the first minute.
+
+Data already wrong: the number on the screen was the only thing behind. The wallet balance was already the ledger. There is nothing to correct.
+
 ## Not fixed yet
 
-Still open: LP-107. Next is LP-107: the home page can keep showing a balance after the wallet has changed.
+Part A is done. Next is Part B: late fees on an overdue instalment.
