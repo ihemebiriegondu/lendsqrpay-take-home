@@ -74,4 +74,24 @@ describe('POST /wallet/transfers', () => {
 
     expect(res.status).toBe(422);
   });
+
+  it('does not leave the recipient credited when the ledger write fails', async () => {
+    const sender = await createUserWithWallet(20_000);
+    const receiver = await createUserWithWallet(0);
+
+    const res = await request(app)
+      .post('/wallet/transfers')
+      .set('Authorization', `Bearer ${sender.token}`)
+      .set('Idempotency-Key', 'transfer-test-lp101')
+      .send({
+        accountNumber: receiver.accountNumber,
+        amount: 1_000,
+        narration: 'n'.repeat(150),
+      });
+
+    expect(res.status).toBe(500);
+    expect(await walletBalance(sender.user.walletId)).toBe(20_000);
+    expect(await walletBalance(receiver.user.walletId)).toBe(0);
+    expect(await db('ledger_entries')).toHaveLength(0);
+  });
 });
