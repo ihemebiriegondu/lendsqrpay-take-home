@@ -27,6 +27,10 @@ export async function creditWallet(id: number, amount: number, conn: Executor = 
   await conn('wallets').where({ id }).increment('balance', amount);
 }
 
+export async function debitWallet(id: number, amount: number, conn: Executor = db): Promise<void> {
+  await conn('wallets').where({ id }).decrement('balance', amount);
+}
+
 export async function setWalletBalance(id: number, balance: number, conn: Executor = db): Promise<void> {
   await conn('wallets').where({ id }).update({ balance });
 }

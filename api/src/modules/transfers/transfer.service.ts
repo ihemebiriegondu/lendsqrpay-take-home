@@ -6,9 +6,9 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 import { insertLedgerEntries } from '../wallets/ledger.repository';
 import {
   creditWallet,
+  debitWallet,
   findWalletByAccountNumber,
   lockWalletById,
-  setWalletBalance,
 } from '../wallets/wallet.repository';
 import { calculateTransferFee } from './fees';
 import type { CreateTransferInput } from './transfer.schemas';
@@ -26,43 +26,51 @@ export interface TransferReceipt {
 }
 
 export async function createTransfer(user: AuthenticatedUser, input: CreateTransferInput): Promise<TransferReceipt> {
-  const fee = calculateTransferFee(input.amount);
+  const amount = roundMoney(input.amount);
+  const fee = calculateTransferFee(amount);
+  const totalDebit = roundMoney(amount + fee);
   const narration = input.narration || null;
 
   return db.transaction(async (trx) => {
-    const sender = await lockWalletById(user.walletId, trx);
+    const recipient = await findWalletByAccountNumber(input.accountNumber, trx);
+    if (!recipient || recipient.status !== 'active') {
+      throw new NotFoundError('Recipient account');
+    }
+    if (recipient.id === user.walletId) {
+      throw new BusinessRuleError('SELF_TRANSFER', 'You cannot transfer to your own wallet');
+    }
+
+    const [firstId, secondId] = [user.walletId, recipient.id].sort((a, b) => a - b);
+    const first = await lockWalletById(firstId, trx);
+    const second = await lockWalletById(secondId, trx);
+    const sender = first?.id === user.walletId ? first : second;
+    const receiver = first?.id === recipient.id ? first : second;
+
     if (!sender) {
       throw new NotFoundError('Wallet');
     }
     if (sender.status !== 'active') {
       throw new BusinessRuleError('WALLET_FROZEN', 'Your wallet is not active');
     }
-
-    const receiver = await findWalletByAccountNumber(input.accountNumber, trx);
     if (!receiver || receiver.status !== 'active') {
       throw new NotFoundError('Recipient account');
     }
-    if (receiver.id === sender.id) {
-      throw new BusinessRuleError('SELF_TRANSFER', 'You cannot transfer to your own wallet');
-    }
-
-    const totalDebit = input.amount + fee;
-    if (sender.balance < totalDebit) {
+    if (Number(sender.balance) < totalDebit) {
       throw new BusinessRuleError('INSUFFICIENT_FUNDS', 'Your balance is too low for this transfer');
     }
 
     const reference = generateReference('TRF');
-    const balanceAfter = sender.balance - totalDebit;
+    const balanceAfter = roundMoney(Number(sender.balance) - totalDebit);
 
-    await creditWallet(receiver.id, input.amount);
-    await setWalletBalance(sender.id, balanceAfter, trx);
+    await debitWallet(sender.id, totalDebit, trx);
+    await creditWallet(receiver.id, amount, trx);
 
     await insertLedgerEntries(
       [
         {
           wallet_id: sender.id,
           direction: 'debit',
-          amount: roundMoney(input.amount),
+          amount,
           category: 'transfer_out',
           reference,
           counterparty_wallet_id: receiver.id,
@@ -71,7 +79,7 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
         {
           wallet_id: sender.id,
           direction: 'debit',
-          amount: roundMoney(fee),
+          amount: fee,
           category: 'transfer_fee',
           reference,
           counterparty_wallet_id: null,
@@ -80,7 +88,7 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
         {
           wallet_id: receiver.id,
           direction: 'credit',
-          amount: roundMoney(input.amount),
+          amount,
           category: 'transfer_in',
           reference,
           counterparty_wallet_id: sender.id,
@@ -94,20 +102,20 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
       reference,
       sender_wallet_id: sender.id,
       receiver_wallet_id: receiver.id,
-      amount: input.amount,
-      fee: roundMoney(fee),
+      amount,
+      fee,
       narration,
       status: 'completed',
     });
 
     return {
       reference,
-      amount: input.amount,
-      fee: roundMoney(fee),
-      totalDebited: roundMoney(totalDebit),
+      amount,
+      fee,
+      totalDebited: totalDebit,
       recipient: { accountNumber: receiver.account_number },
       narration,
-      balanceAfter: roundMoney(balanceAfter),
+      balanceAfter,
       createdAt: clock.now().toISOString(),
     };
   });
