@@ -41,20 +41,29 @@ export function buildRepaymentSchedule({
   tenureMonths: number;
   startDate: Date;
 }): Instalment[] {
-  const totalKobo = toKobo(principal) + toKobo(interest);
-  const instalmentKobo = Math.round(totalKobo / tenureMonths);
-  const principalKobo = Math.round(toKobo(principal) / tenureMonths);
+  const principalKobo = toKobo(principal);
+  const interestKobo = toKobo(interest);
+  const principalBase = Math.floor(principalKobo / tenureMonths);
+  const interestBase = Math.floor(interestKobo / tenureMonths);
+  // Rounding every row on its own drops or adds a kobo. The leftover sits on the last instalment.
+  const principalRemainder = principalKobo - principalBase * tenureMonths;
+  const interestRemainder = interestKobo - interestBase * tenureMonths;
 
-  return Array.from({ length: tenureMonths }, (_, index) => ({
-    number: index + 1,
-    dueDate: toDateString(addMonths(startDate, index + 1)),
-    principal: fromKobo(principalKobo),
-    interest: fromKobo(instalmentKobo - principalKobo),
-    amount: fromKobo(instalmentKobo),
-    amountPaid: 0,
-    status: 'pending' as const,
-    paidAt: null,
-  }));
+  return Array.from({ length: tenureMonths }, (_, index) => {
+    const last = index === tenureMonths - 1;
+    const principalPart = principalBase + (last ? principalRemainder : 0);
+    const interestPart = interestBase + (last ? interestRemainder : 0);
+    return {
+      number: index + 1,
+      dueDate: toDateString(addMonths(startDate, index + 1)),
+      principal: fromKobo(principalPart),
+      interest: fromKobo(interestPart),
+      amount: fromKobo(principalPart + interestPart),
+      amountPaid: 0,
+      status: 'pending' as const,
+      paidAt: null,
+    };
+  });
 }
 
 export function outstandingOnSchedule(schedule: Instalment[]): number {

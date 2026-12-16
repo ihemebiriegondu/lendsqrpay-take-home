@@ -101,6 +101,33 @@ WHERE l.status IN ('active', 'overdue')
 ORDER BY l.user_id, l.disbursed_at, l.id;
 ```
 
+## LP-103
+
+Root cause: each instalment amount is `Math.round(total kobo / months)`, and the principal on the row is rounded the same way. When the kobo do not divide by the number of months, every row is off by a fraction and the fractions do not cancel. A ₦10,000 loan over 3 months is ₦11,500.00 to repay, and the schedule shows ₦3,833.33 three times, which is ₦11,499.99. Rounding the other way makes the rows add up to more than the total.
+
+Why this fix: the principal and the interest are split with integer division, and the leftover kobo is added to the last instalment. The rows then add up to the loan total, and each row's principal and interest add up to its amount. Rounding each row and then patching only the last amount can leave that row's principal plus interest different from the amount.
+
+Data already wrong: loans written before this change can have a schedule that is a few kobo off `total_repayable`. The ledger is the money that moved. Do not insert a ledger row for the difference. Add the difference to the last instalment. If that instalment is already paid, add it to `amountPaid` as well, because a fully repaid loan already collected the total and the row is what is short. Put the same difference on that row's principal or interest so those two still add up to the amount.
+
+List every loan whose instalments do not add up to the total:
+
+```sql
+SELECT
+  l.id AS loan_id,
+  l.reference,
+  l.total_repayable,
+  ROUND(SUM(jt.amount), 2) AS schedule_total,
+  ROUND(l.total_repayable - SUM(jt.amount), 2) AS drift
+FROM loans l
+JOIN JSON_TABLE(
+  l.schedule,
+  '$[*]' COLUMNS (amount DECIMAL(18, 2) PATH '$.amount')
+) jt
+GROUP BY l.id, l.reference, l.total_repayable
+HAVING drift <> 0
+ORDER BY l.id;
+```
+
 ## Not fixed yet
 
-Still open, in this order: LP-103, LP-106, LP-104, LP-109, LP-105, LP-107. Next is LP-103: a repayment schedule can show instalments that do not add up to the total repayable.
+Still open, in this order: LP-106, LP-104, LP-109, LP-105, LP-107. Next is LP-106: transaction history can include another customer's rows.
