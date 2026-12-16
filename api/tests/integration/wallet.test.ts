@@ -48,4 +48,35 @@ describe('wallet endpoints', () => {
     const res = await request(app).get('/wallet/transactions');
     expect(res.status).toBe(401);
   });
+
+  it('does not return another customer when walletId points at their wallet', async () => {
+    const owner = await createUserWithWallet(0);
+    const stranger = await createUserWithWallet(0);
+    await db('ledger_entries').insert([
+      {
+        wallet_id: owner.user.walletId,
+        direction: 'credit',
+        amount: 500,
+        category: 'funding',
+        reference: 'lp106-owner',
+        narration: 'Owner salary',
+      },
+      {
+        wallet_id: stranger.user.walletId,
+        direction: 'credit',
+        amount: 800,
+        category: 'funding',
+        reference: 'lp106-stranger',
+        narration: 'Stranger salary',
+      },
+    ]);
+
+    const res = await request(app)
+      .get(`/wallet/transactions?walletId=${owner.user.walletId}&page=1&limit=10`)
+      .set('Authorization', `Bearer ${stranger.token}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.map((row: { reference: string }) => row.reference)).toEqual(['lp106-stranger']);
+    expect(res.body.meta).toEqual({ page: 1, limit: 10, total: 1, pages: 1 });
+  });
 });
