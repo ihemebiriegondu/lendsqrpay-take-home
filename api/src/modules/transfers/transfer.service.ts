@@ -1,4 +1,4 @@
-import { db } from '../../db/knex';
+import { db, type Executor } from '../../db/knex';
 import { BusinessRuleError, NotFoundError } from '../../lib/errors';
 import { generateReference } from '../../lib/ids';
 import { roundMoney } from '../../lib/money';
@@ -25,13 +25,17 @@ export interface TransferReceipt {
   createdAt: string;
 }
 
-export async function createTransfer(user: AuthenticatedUser, input: CreateTransferInput): Promise<TransferReceipt> {
+export async function createTransfer(
+  user: AuthenticatedUser,
+  input: CreateTransferInput,
+  conn: Executor = db,
+): Promise<TransferReceipt> {
   const amount = roundMoney(input.amount);
   const fee = calculateTransferFee(amount);
   const totalDebit = roundMoney(amount + fee);
   const narration = input.narration || null;
 
-  return db.transaction(async (trx) => {
+  const perform = async (trx: Executor): Promise<TransferReceipt> => {
     const recipient = await findWalletByAccountNumber(input.accountNumber, trx);
     if (!recipient || recipient.status !== 'active') {
       throw new NotFoundError('Recipient account');
@@ -118,5 +122,14 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
       balanceAfter,
       createdAt: clock.now().toISOString(),
     };
-  });
+  };
+
+  if (isOpenTransaction(conn)) {
+    return perform(conn);
+  }
+  return db.transaction(perform);
+}
+
+function isOpenTransaction(conn: Executor): boolean {
+  return Boolean((conn as { isTransaction?: boolean }).isTransaction);
 }

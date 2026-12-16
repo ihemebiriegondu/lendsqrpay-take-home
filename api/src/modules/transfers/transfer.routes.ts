@@ -1,9 +1,10 @@
 import { Router } from 'express';
-import { AppError, ValidationError } from '../../lib/errors';
+import { db } from '../../db/knex';
+import { AppError, ConflictError, ValidationError } from '../../lib/errors';
 import { requireUser } from '../../middleware/authenticate';
 import { rateLimit } from '../../middleware/rate-limit';
 import { input, validate } from '../../middleware/validate';
-import { findStoredResponse, hashRequest, storeResponse } from '../idempotency/idempotency.repository';
+import { beginIdempotency, hashRequest, isDuplicateKey, storeResponse } from '../idempotency/idempotency.repository';
 import { createTransferSchema, idempotencyKeySchema } from './transfer.schemas';
 import { createTransfer } from './transfer.service';
 
@@ -22,21 +23,45 @@ transferRouter.post(
     const key = parsedKey.data;
     const body = input(req, 'body', createTransferSchema);
     const requestHash = hashRequest(body);
+    const decision = await beginIdempotency(user.id, key, requestHash);
 
-    const stored = await findStoredResponse(user.id, key);
-    if (stored) {
-      if (stored.requestHash !== requestHash) {
-        throw new AppError(422, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was used with a different request');
-      }
+    if (decision.action === 'replay') {
       res.setHeader('Idempotent-Replayed', 'true');
-      res.status(stored.status).json(stored.body);
+      res.status(decision.stored.status).json(decision.stored.body);
       return;
     }
+    if (decision.action === 'reused') {
+      throw new AppError(422, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was used with a different request');
+    }
+    if (decision.action === 'in_progress') {
+      throw new ConflictError('IDEMPOTENCY_REQUEST_IN_PROGRESS', 'This transfer is already being processed');
+    }
 
-    const receipt = await createTransfer(user, body);
-    const responseBody = { data: receipt };
-    await storeResponse(user.id, key, { requestHash, status: 201, body: responseBody });
-
-    res.status(201).json(responseBody);
+    try {
+      const responseBody = await db.transaction(async (trx) => {
+        const receipt = await createTransfer(user, body, trx);
+        const payload = { data: receipt };
+        await storeResponse(user.id, key, { requestHash, status: 201, body: payload }, trx);
+        return payload;
+      });
+      res.status(201).json(responseBody);
+    } catch (error) {
+      if (isDuplicateKey(error)) {
+        const decisionAfterRace = await beginIdempotency(user.id, key, requestHash);
+        if (decisionAfterRace.action === 'replay') {
+          res.setHeader('Idempotent-Replayed', 'true');
+          res.status(decisionAfterRace.stored.status).json(decisionAfterRace.stored.body);
+          return;
+        }
+      }
+      if (error instanceof AppError && error.status < 500 && error.code !== 'IDEMPOTENCY_REQUEST_IN_PROGRESS') {
+        await storeResponse(user.id, key, {
+          requestHash,
+          status: error.status,
+          body: { error: { code: error.code, message: error.message, details: error.details, requestId: req.id } },
+        });
+      }
+      throw error;
+    }
   },
 );

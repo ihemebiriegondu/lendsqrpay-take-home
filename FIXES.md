@@ -34,6 +34,33 @@ UPDATE wallets SET balance = :ledger_balance WHERE id = ?;
 COMMIT;
 ```
 
+## LP-102
+
+Root cause: the transfer route checks for a saved idempotency response, then moves the money, then saves the response. Nothing holds the key during that gap, and `(user_id, idempotency_key)` is only a normal index, so two overlapping requests with the same key both see no saved response and both debit the wallet. A crash after the debit and before the save has the same result on retry. The saved row is also written only for a success, so a rejected transfer is not replayed.
+
+Why this fix: the handler claims the key in `idempotency_claims` before it moves money, and the successful response is inserted in the same transaction as the debit and the ledger. The second request gets `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` while that claim is open, and the same response once the first transaction commits. Rejected transfers (`4xx`) are saved too. `5xx` responses are not saved, so a failed post can be retried. Doing this only in the browser, by disabling the button, would leave the mobile app and any lost response unprotected.
+
+Data already wrong: the seeded snapshot has 12 borrowers who were debited twice for one idempotency key (`duplicateTransferUserIds` in the seed plan). The extra debit is real ledger history. Do not delete those rows. After this code is the only version accepting transfers, credit the sender back the amount plus the fee and debit the recipient the amount, once per extra transfer, using a new reference so the repair cannot run twice.
+
+List the duplicated keys and the transfer reference stored on each response. Keep the earliest row. Reverse every later reference:
+
+```sql
+SELECT
+  k.user_id,
+  k.idempotency_key,
+  k.id,
+  JSON_UNQUOTE(JSON_EXTRACT(k.response_body, '$.data.reference')) AS transfer_reference,
+  k.created_at
+FROM idempotency_keys k
+INNER JOIN (
+  SELECT user_id, idempotency_key
+  FROM idempotency_keys
+  GROUP BY user_id, idempotency_key
+  HAVING COUNT(*) > 1
+) duplicated ON duplicated.user_id = k.user_id AND duplicated.idempotency_key = k.idempotency_key
+ORDER BY k.user_id, k.idempotency_key, k.id;
+```
+
 ## Not fixed yet
 
-LP-102 through LP-110 are still open. Next is LP-102: a repeated transfer can debit twice because the idempotency key is checked before the transfer and stored only after it succeeds.
+LP-103 through LP-110 are still open. Next is LP-103: a repayment schedule can show instalments that do not add up to the total repayable.
