@@ -104,4 +104,51 @@ describe('loans', () => {
 
     expect(await markOverdueLoans()).toBe(0);
   });
+
+  it('credits a salary payment and takes a repayment together on an overdue loan', async () => {
+    const borrower = await createUserWithWallet(0);
+    const loan = await request(app)
+      .post('/loans')
+      .set('Authorization', `Bearer ${borrower.token}`)
+      .send({ principal: 60_000, tenureMonths: 3 });
+    await db('loans').where({ id: loan.body.data.id }).update({ status: 'overdue' });
+
+    const hold = await db.transaction();
+    try {
+      await hold('wallets').where({ id: borrower.user.walletId }).forUpdate().first();
+
+      const funding = request(app)
+        .post('/webhooks/funding')
+        .send({
+          event: 'collection.successful',
+          data: {
+            reference: 'salary-lp110',
+            accountNumber: borrower.accountNumber,
+            amount: 5_000,
+            currency: 'NGN',
+            sender: { name: 'Employer', bank: 'GTBank' },
+            paidAt: '2026-12-16T07:00:00.000Z',
+          },
+        });
+      await pause(400);
+
+      const repayment = request(app)
+        .post(`/loans/${loan.body.data.id}/repayments`)
+        .set('Authorization', `Bearer ${borrower.token}`)
+        .send({ amount: 1_000 });
+      await pause(400);
+      await hold.commit();
+
+      const [funded, repaid] = await Promise.all([funding, repayment]);
+      expect(funded.status).toBe(200);
+      expect(repaid.status).toBe(201);
+      expect(await walletBalance(borrower.user.walletId)).toBe(64_000);
+    } finally {
+      if (!hold.isCompleted()) await hold.rollback();
+    }
+  });
 });
+
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
