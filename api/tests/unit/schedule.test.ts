@@ -1,3 +1,4 @@
+import { toKobo } from '../../src/lib/money';
 import { allocateRepayment, buildLoanTerms, nextDueDate } from '../../src/modules/loans/schedule';
 
 describe('buildLoanTerms', () => {
@@ -20,6 +21,19 @@ describe('buildLoanTerms', () => {
     ]);
     const sum = terms.schedule.reduce((total, instalment) => total + instalment.amount, 0);
     expect(sum).toBe(terms.totalRepayable);
+  });
+
+  it('keeps the instalments equal to the total when the kobo do not divide', () => {
+    const short = buildLoanTerms({ principal: 10_000, tenureMonths: 3, monthlyInterestRate: 0.05, startDate });
+    expect(short.totalRepayable).toBe(11_500);
+    expect(sumKobo(short.schedule, 'amount')).toBe(toKobo(short.totalRepayable));
+    expect(sumKobo(short.schedule, 'principal')).toBe(toKobo(short.principal));
+    expect(sumKobo(short.schedule, 'interest')).toBe(toKobo(short.interest));
+
+    const over = buildLoanTerms({ principal: 2, tenureMonths: 3, monthlyInterestRate: 0.1, startDate });
+    expect(sumKobo(over.schedule, 'amount')).toBe(toKobo(over.totalRepayable));
+    expect(sumKobo(over.schedule, 'principal')).toBe(toKobo(over.principal));
+    expect(sumKobo(over.schedule, 'interest')).toBe(toKobo(over.interest));
   });
 
   it('clamps due dates to the end of shorter months', () => {
@@ -50,3 +64,10 @@ describe('allocateRepayment', () => {
     expect(nextDueDate(result.schedule)).toBe('2025-05-10');
   });
 });
+
+function sumKobo(
+  schedule: { amount: number; principal: number; interest: number }[],
+  field: 'amount' | 'principal' | 'interest',
+): number {
+  return schedule.reduce((total, instalment) => total + toKobo(instalment[field]), 0);
+}
