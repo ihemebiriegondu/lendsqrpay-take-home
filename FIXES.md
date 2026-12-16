@@ -61,6 +61,14 @@ INNER JOIN (
 ORDER BY k.user_id, k.idempotency_key, k.id;
 ```
 
+## LP-110
+
+Root cause: a manual repayment locks the loan and then the wallet. A salary credit locks the wallet first (the credit itself) and then the overdue loan, because it may collect arrears. At 08:00 both run against the same borrower. Each waits for the row the other already holds, and MySQL kills one with a deadlock. The API returns 500. The borrower retries, and the second try usually works.
+
+Why this fix: the repayment now locks the wallet and then the loan, the same order the salary credit already uses. A retry loop would still fail when the overlap is heavy, and it would leave the cycle in place for the next deploy. This only holds once every API process is on this version. A process still locking the loan first can still clash with a salary credit.
+
+Data already wrong: the deadlock aborts the victim transaction, so the failed repayment did not commit a debit and the failed credit did not commit a balance. There is no balance to put back and no ledger row to reverse.
+
 ## Not fixed yet
 
-LP-103 through LP-110 are still open. Next is LP-103: a repayment schedule can show instalments that do not add up to the total repayable.
+Still open, in this order: LP-108, LP-103, LP-106, LP-104, LP-109, LP-105, LP-107. Next is LP-108: two loan applications sent together can both be approved.

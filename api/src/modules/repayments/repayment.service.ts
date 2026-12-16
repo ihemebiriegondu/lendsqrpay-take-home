@@ -62,29 +62,36 @@ export async function settleLoan(
 
 export async function repayLoan(user: AuthenticatedUser, loanId: number, input: RepaymentInput) {
   return db.transaction(async (trx) => {
-    const loan = await trx<LoanRow>('loans').where({ id: loanId, user_id: user.id }).forUpdate().first();
+    const loan = await trx<LoanRow>('loans').where({ id: loanId, user_id: user.id }).first();
     if (!loan) {
       throw new NotFoundError('Loan');
     }
-    if (loan.status === 'closed') {
-      throw new BusinessRuleError('LOAN_CLOSED', 'This loan is already fully repaid');
-    }
 
-    const outstanding = roundMoney(loan.total_repayable - loan.amount_paid);
-    if (input.amount > outstanding) {
-      throw new BusinessRuleError('OVERPAYMENT', `You only owe NGN ${outstanding.toFixed(2)} on this loan`);
-    }
-
+    // Wallet first, then the loan. Salary funding already locks the wallet
+    // before it locks an overdue loan, and the other way around deadlocks.
     const wallet = await lockWalletById(loan.wallet_id, trx);
     if (!wallet) {
       throw new NotFoundError('Wallet');
+    }
+
+    const locked = await trx<LoanRow>('loans').where({ id: loanId, user_id: user.id }).forUpdate().first();
+    if (!locked) {
+      throw new NotFoundError('Loan');
+    }
+    if (locked.status === 'closed') {
+      throw new BusinessRuleError('LOAN_CLOSED', 'This loan is already fully repaid');
+    }
+
+    const outstanding = roundMoney(locked.total_repayable - locked.amount_paid);
+    if (input.amount > outstanding) {
+      throw new BusinessRuleError('OVERPAYMENT', `You only owe NGN ${outstanding.toFixed(2)} on this loan`);
     }
     if (wallet.balance < input.amount) {
       throw new BusinessRuleError('INSUFFICIENT_FUNDS', 'Your wallet balance is too low for this repayment');
     }
 
-    const reference = await settleLoan(trx, loan, wallet, input.amount, 'manual');
-    const updated = await trx<LoanRow>('loans').where({ id: loan.id }).first();
+    const reference = await settleLoan(trx, locked, wallet, input.amount, 'manual');
+    const updated = await trx<LoanRow>('loans').where({ id: locked.id }).first();
     return { reference, amount: input.amount, loan: presentLoanDetail(updated as LoanRow) };
   });
 }
