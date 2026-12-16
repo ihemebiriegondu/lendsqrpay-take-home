@@ -2,6 +2,7 @@ import request from 'supertest';
 import { vi } from 'vitest';
 import { createApp } from '../../src/app';
 import { db } from '../../src/db/knex';
+import { clock } from '../../src/lib/clock';
 import { markOverdueLoans } from '../../src/jobs/mark-overdue-loans';
 import { closeConnections, createUserWithWallet, resetDatabase, walletBalance } from '../helpers/factories';
 
@@ -133,6 +134,27 @@ describe('loans', () => {
       .send({ principal: 20_000, tenureMonths: 1 });
 
     expect(await markOverdueLoans()).toBe(0);
+  });
+
+  it('leaves a loan active on its Lagos due date and marks it the next Lagos day', async () => {
+    const borrower = await createUserWithWallet(0);
+    const loan = await request(app)
+      .post('/loans')
+      .set('Authorization', `Bearer ${borrower.token}`)
+      .send({ principal: 20_000, tenureMonths: 1 });
+    await db('loans').where({ id: loan.body.data.id }).update({ next_due_date: '2026-06-10' });
+
+    clock.freeze(new Date('2026-06-10T09:00:00.000Z'));
+    try {
+      expect(await markOverdueLoans()).toBe(0);
+      expect((await db('loans').where({ id: loan.body.data.id }).first()).status).toBe('active');
+
+      clock.freeze(new Date('2026-06-10T23:30:00.000Z'));
+      expect(await markOverdueLoans()).toBe(1);
+      expect((await db('loans').where({ id: loan.body.data.id }).first()).status).toBe('overdue');
+    } finally {
+      clock.unfreeze();
+    }
   });
 
   it('credits a salary payment and takes a repayment together on an overdue loan', async () => {

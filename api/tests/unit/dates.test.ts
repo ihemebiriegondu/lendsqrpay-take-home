@@ -10,4 +10,9 @@ describe('date helpers', () => {
     expect(isPastDue('2025-06-10', new Date('2025-06-12T12:00:00Z'))).toBe(true);
     expect(isPastDue('2025-06-10', new Date('2025-06-08T12:00:00Z'))).toBe(false);
   });
+
+  it('keeps the Lagos due date itself on time', () => {
+    expect(isPastDue('2026-06-10', new Date('2026-06-10T09:00:00.000Z'))).toBe(false);
+    expect(isPastDue('2026-06-10', new Date('2026-06-10T23:30:00.000Z'))).toBe(true);
+  });
 });
