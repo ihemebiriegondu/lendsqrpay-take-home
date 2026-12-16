@@ -75,6 +75,50 @@ describe('POST /wallet/transfers', () => {
     expect(res.status).toBe(422);
   });
 
+  it('debits once when two requests use the same Idempotency-Key together', async () => {
+    const sender = await createUserWithWallet(20_000);
+    const receiver = await createUserWithWallet(0);
+    const hold = await db.transaction();
+    let released = false;
+    const release = async () => {
+      if (released) {
+        return;
+      }
+      released = true;
+      await hold.rollback();
+    };
+
+    try {
+      await hold('wallets').where({ id: sender.user.walletId }).forUpdate().first();
+      const send = () =>
+        request(app)
+          .post('/wallet/transfers')
+          .set('Authorization', `Bearer ${sender.token}`)
+          .set('Idempotency-Key', 'transfer-test-lp102')
+          .send({ accountNumber: receiver.accountNumber, amount: 1_000 });
+
+      const pending = Promise.all([send(), send()]);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await hold.commit();
+      released = true;
+
+      const responses = await pending;
+      const statuses = responses.map((res) => res.status).sort((a, b) => a - b);
+      expect(statuses).toEqual([201, 409]);
+      expect(await walletBalance(sender.user.walletId)).toBe(18_990);
+      expect(await walletBalance(receiver.user.walletId)).toBe(1_000);
+
+      const saved = responses.find((res) => res.status === 201);
+      const replay = await send();
+      expect(replay.status).toBe(201);
+      expect(replay.headers['idempotent-replayed']).toBe('true');
+      expect(replay.body.data.reference).toBe(saved?.body.data.reference);
+      expect(await walletBalance(sender.user.walletId)).toBe(18_990);
+    } finally {
+      await release();
+    }
+  });
+
   it('does not leave the recipient credited when the ledger write fails', async () => {
     const sender = await createUserWithWallet(20_000);
     const receiver = await createUserWithWallet(0);
