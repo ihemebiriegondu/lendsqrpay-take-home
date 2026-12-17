@@ -7,10 +7,12 @@ const MIGRATION_FILE = /^\d{14}_[\w-]+\.(ts|js)$/;
 export function createMigrationSource(
   directory: string,
   load: (file: string) => Promise<Knex.Migration> = async (file) => require(file) as Knex.Migration,
+  options: { includeContract?: boolean } = {},
 ): Knex.MigrationSource<string> {
   const files = () =>
     readdirSync(directory)
       .filter((file) => MIGRATION_FILE.test(file) && !file.endsWith('.d.ts'))
+      .filter((file) => options.includeContract || !file.includes('_contract_'))
       .sort();
 
   return {

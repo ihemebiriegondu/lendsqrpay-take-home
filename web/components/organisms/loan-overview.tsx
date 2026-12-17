@@ -6,6 +6,10 @@ import type { LoanDetail } from '@/lib/types';
 
 export function LoanOverview({ loan }: { loan: LoanDetail }) {
   const progress = loan.totalRepayable > 0 ? Math.min(100, (loan.amountPaid / loan.totalRepayable) * 100) : 0;
+  const lateFee = loan.schedule.reduce(
+    (total, instalment) => total + Math.max(0, (instalment.lateFee ?? 0) - (instalment.lateFeePaid ?? 0)),
+    0,
+  );
 
   return (
     <section className="grid gap-6 rounded-2xl border p-6">
@@ -29,6 +33,11 @@ export function LoanOverview({ loan }: { loan: LoanDetail }) {
       <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}>
         <div className="h-full rounded-full bg-brand transition-[width]" style={{ width: `${progress}%` }} />
       </div>
+      {lateFee > 0 ? (
+        <p className="text-[13px] text-muted-foreground">
+          Includes <Money amount={lateFee} /> in late fees
+        </p>
+      ) : null}
     </section>
   );
 }

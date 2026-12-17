@@ -184,4 +184,4 @@ Data already wrong: the number on the screen was the only thing behind. The wall
 
 ## Not fixed yet
 
-Part A is done. Next is Part B: late fees on an overdue instalment.
+Part A is done. Part B, late fees, is in DESIGN.md. Next is Part C: auto-repay.

@@ -1,5 +1,6 @@
 import { addMonths, toDateString } from '../../lib/dates';
 import { fromKobo, roundMoney, toKobo } from '../../lib/money';
+import { explainInstalment, stillOwed } from './late-fees';
 import type { Instalment } from './loan.types';
 
 export interface LoanTermsInput {
@@ -74,26 +75,56 @@ export function allocateRepayment(
   schedule: Instalment[],
   amount: number,
   paidAt: Date,
-): { schedule: Instalment[]; allocated: number } {
+): { schedule: Instalment[]; allocated: number; feePaid: number; interestPaid: number; principalPaid: number } {
   let remaining = amount;
-  const updated = schedule.map((instalment) => {
-    if (remaining <= 0 || instalment.status === 'paid') {
+  let feePaid = 0;
+  let interestPaidTotal = 0;
+  let principalPaidTotal = 0;
+
+  const updated = schedule.map((raw) => {
+    const instalment = explainInstalment(raw);
+    if (remaining <= 0 || stillOwed(instalment) <= 0) {
       return instalment;
     }
-    const due = roundMoney(instalment.amount - instalment.amountPaid);
-    const applied = Math.min(due, remaining);
-    remaining = roundMoney(remaining - applied);
-    const amountPaid = roundMoney(instalment.amountPaid + applied);
-    const fullyPaid = amountPaid >= instalment.amount;
-    return {
+
+    const take = (owed: number): number => {
+      const applied = Math.min(Math.max(roundMoney(owed), 0), remaining);
+      remaining = roundMoney(remaining - applied);
+      return applied;
+    };
+
+    const fee = take((instalment.lateFee ?? 0) - (instalment.lateFeePaid ?? 0));
+    const interest = take(instalment.interest - (instalment.interestPaid ?? 0));
+    const principal = take(instalment.principal - (instalment.principalPaid ?? 0));
+    feePaid = roundMoney(feePaid + fee);
+    interestPaidTotal = roundMoney(interestPaidTotal + interest);
+    principalPaidTotal = roundMoney(principalPaidTotal + principal);
+
+    const lateFeePaid = roundMoney((instalment.lateFeePaid ?? 0) + fee);
+    const interestPaid = roundMoney((instalment.interestPaid ?? 0) + interest);
+    const principalPaid = roundMoney((instalment.principalPaid ?? 0) + principal);
+    const next: Instalment = {
       ...instalment,
-      amountPaid,
-      status: fullyPaid ? ('paid' as const) : ('partially_paid' as const),
-      paidAt: fullyPaid ? paidAt.toISOString() : instalment.paidAt,
+      lateFeePaid,
+      interestPaid,
+      principalPaid,
+      amountPaid: roundMoney(interestPaid + principalPaid),
+    };
+    const settled = stillOwed(next) <= 0;
+    return {
+      ...next,
+      status: settled ? ('paid' as const) : ('partially_paid' as const),
+      paidAt: settled ? paidAt.toISOString() : instalment.paidAt,
     };
   });
 
-  return { schedule: updated, allocated: roundMoney(amount - remaining) };
+  return {
+    schedule: updated,
+    allocated: roundMoney(amount - remaining),
+    feePaid,
+    interestPaid: interestPaidTotal,
+    principalPaid: principalPaidTotal,
+  };
 }
 
 export function nextDueDate(schedule: Instalment[]): string | null {

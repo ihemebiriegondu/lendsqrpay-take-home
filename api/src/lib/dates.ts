@@ -16,6 +16,11 @@ export function toDateString(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
+export function addCalendarDays(date: string, days: number): string {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
 export function lagosDateString(now: Date = clock.now()): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: BUSINESS_TIMEZONE,

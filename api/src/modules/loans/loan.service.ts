@@ -8,6 +8,7 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 import { insertLedgerEntries } from '../wallets/ledger.repository';
 import { creditWallet, lockWalletById } from '../wallets/wallet.repository';
 import type { ApplyForLoanInput } from './loan.schemas';
+import { accruedFeesForLoan, accruedFeesForLoans } from './late-fee.repository';
 import { presentLoanDetail, presentLoanSummary } from './loan.presenter';
 import type { LoanRow } from './loan.types';
 import { buildLoanTerms, nextDueDate } from './schedule';
@@ -15,7 +16,8 @@ import { clock } from '../../lib/clock';
 
 export async function listLoans(user: AuthenticatedUser) {
   const loans = await db<LoanRow>('loans').where('user_id', user.id).orderBy('created_at', 'desc');
-  return loans.map(presentLoanSummary);
+  const fees = await accruedFeesForLoans(loans.map((loan) => loan.id));
+  return loans.map((loan) => presentLoanSummary(loan, fees.get(loan.id) ?? new Map()));
 }
 
 export async function getLoan(user: AuthenticatedUser, loanId: number) {
@@ -23,7 +25,7 @@ export async function getLoan(user: AuthenticatedUser, loanId: number) {
   if (!loan) {
     throw new NotFoundError('Loan');
   }
-  return presentLoanDetail(loan);
+  return presentLoanDetail(loan, await accruedFeesForLoan(loan.id));
 }
 
 export async function applyForLoan(user: AuthenticatedUser, input: ApplyForLoanInput) {

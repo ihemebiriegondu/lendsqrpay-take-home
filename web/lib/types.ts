@@ -59,6 +59,10 @@ export interface Instalment {
   status: 'pending' | 'partially_paid' | 'paid';
   paidAt: string | null;
   overdue: boolean;
+  lateFee?: number;
+  lateFeePaid?: number;
+  interestPaid?: number;
+  principalPaid?: number;
 }
 
 export interface LoanDetail extends LoanSummary {

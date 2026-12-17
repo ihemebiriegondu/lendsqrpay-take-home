@@ -12,6 +12,7 @@ export async function resetDatabase(): Promise<void> {
     'idempotency_claims',
     'idempotency_keys',
     'funding_events',
+    'late_fee_accruals',
     'repayments',
     'transfers',
     'ledger_entries',

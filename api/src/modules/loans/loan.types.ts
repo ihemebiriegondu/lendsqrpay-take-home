@@ -9,6 +9,10 @@ export interface Instalment {
   amountPaid: number;
   status: InstalmentStatus;
   paidAt: string | null;
+  lateFee?: number;
+  lateFeePaid?: number;
+  interestPaid?: number;
+  principalPaid?: number;
 }
 
 export type LoanStatus = 'active' | 'overdue' | 'closed';

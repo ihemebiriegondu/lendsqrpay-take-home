@@ -1,7 +1,8 @@
 import { db } from '../../db/knex';
-import { isPastDue } from '../../lib/dates';
 import { logger } from '../../lib/logger';
 import { roundMoney } from '../../lib/money';
+import { accruedFeesForLoan } from '../loans/late-fee.repository';
+import { pastDueBalance, withAccruedFees } from '../loans/late-fees';
 import { parseSchedule } from '../loans/loan.presenter';
 import type { LoanRow } from '../loans/loan.types';
 import { settleLoan } from '../repayments/repayment.service';
@@ -63,11 +64,8 @@ export async function processFundingEvent(payload: FundingWebhookPayload): Promi
     }
 
     const funded = await lockWalletById(wallet.id, trx);
-    const arrears = roundMoney(
-      parseSchedule(overdueLoan.schedule)
-        .filter((instalment) => instalment.status !== 'paid' && isPastDue(instalment.dueDate))
-        .reduce((total, instalment) => total + (instalment.amount - instalment.amountPaid), 0),
-    );
+    const fees = await accruedFeesForLoan(overdueLoan.id, trx);
+    const arrears = pastDueBalance(withAccruedFees(parseSchedule(overdueLoan.schedule), fees));
     const collectable = roundMoney(Math.min(funded?.balance ?? 0, arrears));
     if (!funded || collectable <= 0) {
       return 'credited';

@@ -12,7 +12,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
     "start:worker": "node dist/worker.js",
-    "migrate": "tsx src/db/migrate.ts latest",
+    "migrate": "tsx src/db/migrate.ts",
     "migrate:rollback": "tsx src/db/migrate.ts rollback",
     "migrate:prod": "node dist/db/migrate.js latest",
     "seed": "tsx src/db/seeds/run.ts",
