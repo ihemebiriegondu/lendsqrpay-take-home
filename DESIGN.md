@@ -26,3 +26,9 @@ What we gave up: a payment made by the previous API is applied to interest and t
 ## Audit
 
 Every fee is one row in `late_fee_accruals`: the loan, the instalment number, the Lagos date, the unpaid principal used, the rate `0.005`, and the kobo charged. The rate on the row is the rule that produced it. If the charged amount is below that day's 0.5% rounded half up, the remainder was the room left under 20% of the instalment amount. Summing `fee_amount` for an instalment is the late fee on `GET /loans/:id`.
+
+## Exactly once
+
+An auto-repay attempt is one row, unique on the loan, the instalment, and the Lagos slot (08:00, 14:00, or 20:00 on the due date, then 08:00 on later days). Two workers can insert that row; the database keeps one. The winner debits the wallet and commits that debit with the row marked `debited`, before it applies the money to the instalment. A crash in between leaves the row `debited`. The next sweep allocates that amount and does not debit again. If a manual repayment lands in the gap, allocation applies only what is still owed and credits the rest back, so the instalment is not paid twice. Turning auto-repay off does not change a row that is already `debited`.
+
+Before this runs for all 40,000 borrowers I would take the 08:00 burst off this same 15 minute loop. A slow debit then delays the overdue marker for every other loan. A separate queue, with its own pool, keeps that sweep to the loans that are actually due.

@@ -15,7 +15,7 @@ import type { RepaymentInput } from '../loans/loan.schemas';
 import { insertLedgerEntries } from '../wallets/ledger.repository';
 import { lockWalletById, setWalletBalance, type WalletRow } from '../wallets/wallet.repository';
 
-export type RepaymentSource = 'manual' | 'auto_collect';
+export type RepaymentSource = 'manual' | 'auto_collect' | 'auto_repay';
 
 export async function settleLoan(
   trx: Knex.Transaction,
@@ -23,6 +23,7 @@ export async function settleLoan(
   wallet: WalletRow,
   amount: number,
   source: RepaymentSource,
+  options: { skipDebit?: boolean; reference?: string } = {},
 ): Promise<string> {
   const paidAt = clock.now();
   const fees = await accruedFeesForLoan(loan.id, trx);
@@ -33,22 +34,30 @@ export async function settleLoan(
   const amountPaid = roundMoney(loan.amount_paid + allocation.interestPaid + allocation.principalPaid);
   const fullyRepaid = loanOutstanding({ total_repayable: loan.total_repayable, amount_paid: amountPaid }, schedule) <= 0;
   const upcoming = nextDueDate(schedule);
-  const reference = generateReference('RPY');
+  const reference = options.reference ?? generateReference('RPY');
+  const narration =
+    source === 'auto_collect'
+      ? `Auto-collection for loan ${loan.reference}`
+      : source === 'auto_repay'
+        ? `Auto-repay for loan ${loan.reference}`
+        : `Repayment for loan ${loan.reference}`;
 
-  await setWalletBalance(wallet.id, roundMoney(wallet.balance - amount), trx);
-  await insertLedgerEntries(
-    [
-      {
-        wallet_id: wallet.id,
-        direction: 'debit',
-        amount,
-        category: 'loan_repayment',
-        reference,
-        narration: source === 'auto_collect' ? `Auto-collection for loan ${loan.reference}` : `Repayment for loan ${loan.reference}`,
-      },
-    ],
-    trx,
-  );
+  if (!options.skipDebit) {
+    await setWalletBalance(wallet.id, roundMoney(wallet.balance - amount), trx);
+    await insertLedgerEntries(
+      [
+        {
+          wallet_id: wallet.id,
+          direction: 'debit',
+          amount,
+          category: 'loan_repayment',
+          reference,
+          narration,
+        },
+      ],
+      trx,
+    );
+  }
   await trx('repayments').insert({
     reference,
     loan_id: loan.id,

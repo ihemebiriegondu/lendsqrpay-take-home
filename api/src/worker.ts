@@ -1,13 +1,29 @@
-import { config } from './config';
+import { config, isAutoRepayEnabled } from './config';
 import { db } from './db/knex';
 import { logger } from './lib/logger';
+import { accrueLateFees } from './jobs/accrue-late-fees';
 import { markOverdueLoans } from './jobs/mark-overdue-loans';
+import { runAutoRepay } from './modules/auto-repay/auto-repay.service';
 
 async function sweep(): Promise<void> {
   try {
     await markOverdueLoans();
   } catch (error) {
     logger.error({ err: error }, 'overdue sweep failed');
+  }
+
+  if (!isAutoRepayEnabled()) return;
+
+  try {
+    await accrueLateFees();
+  } catch (error) {
+    logger.error({ err: error }, 'late fee accrual failed');
+  }
+
+  try {
+    await runAutoRepay();
+  } catch (error) {
+    logger.error({ err: error }, 'auto-repay sweep failed');
   }
 }
 

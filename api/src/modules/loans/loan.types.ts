@@ -33,6 +33,7 @@ export interface LoanRow {
   next_due_date: string | Date | null;
   disbursed_at: Date;
   closed_at: Date | null;
+  auto_repay_enabled?: boolean | number;
   created_at: Date;
   updated_at: Date;
 }

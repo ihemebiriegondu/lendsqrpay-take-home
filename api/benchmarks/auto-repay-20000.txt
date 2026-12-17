@@ -1,0 +1,8 @@
+Auto-repay 08:00 Lagos sweep
+Database: lendsqrpay_test
+Due instalments: 20000
+Loans the sweep ran: 20000
+Attempts collected: 20000
+Elapsed: 79233 ms (1.32 minutes)
+Within 15 minutes: yes
+Measured at: 2026-12-17T09:31:32.318Z

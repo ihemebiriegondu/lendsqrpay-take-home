@@ -13,7 +13,7 @@ export function useLoans() {
 
 export function useLoan(loanId: number) {
   return useQuery({
-    queryKey: ['loan'],
+    queryKey: ['loan', loanId],
     queryFn: async ({ signal }) => (await api.get<{ data: LoanDetail }>(`/loans/${loanId}`, { signal })).data,
     staleTime: 0,
   });

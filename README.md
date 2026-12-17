@@ -145,6 +145,10 @@ All endpoints except `/auth/*`, `/health/*` and `/webhooks/*` need `Authorizatio
 | `POST` | `/loans` | `{ principal, tenureMonths }`; disburses into the wallet |
 | `GET` | `/loans/:id` | Loan with its repayment schedule |
 | `POST` | `/loans/:id/repayments` | `{ amount }`; debits the wallet |
+| `GET` | `/loans/:id/auto-repay` | Off unless `AUTO_REPAY_ENABLED=true` |
+| `PUT` | `/loans/:id/auto-repay` | `{ enabled }`; returns `nextAttempt` |
+| `GET` | `/loans/:id/auto-repay/attempts` | Newest first |
+| `GET` | `/notifications` | The signed-in borrower's notices, newest first |
 | `POST` | `/webhooks/funding` | Called by the collections provider when a wallet is funded |
 | `GET` | `/health/live`, `/health/ready` | Probes |
 

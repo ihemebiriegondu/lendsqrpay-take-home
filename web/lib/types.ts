@@ -65,6 +65,20 @@ export interface Instalment {
   principalPaid?: number;
 }
 
+export interface AutoRepayAttempt {
+  id: number;
+  scheduledAt: string;
+  amountAttempted: number;
+  amountCollected: number;
+  result: 'collected' | 'partial' | 'nothing_collected' | 'failed';
+  reason: string | null;
+}
+
+export interface AutoRepaySetting {
+  enabled: boolean;
+  nextAttempt: { at: string; amount: number } | null;
+}
+
 export interface LoanDetail extends LoanSummary {
   interestRate: number;
   interest: number;

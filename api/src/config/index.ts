@@ -27,6 +27,7 @@ const schema = z.object({
   LOAN_MAX_PRINCIPAL: z.coerce.number().positive().default(500000),
   LOAN_MAX_TENURE_MONTHS: z.coerce.number().int().positive().default(6),
   OVERDUE_SWEEP_INTERVAL_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
+  AUTO_REPAY_ENABLED: z.enum(['true', 'false']).default('false'),
 });
 
 const env = schema.parse(process.env);
@@ -72,6 +73,13 @@ export const config = {
   jobs: {
     overdueSweepIntervalMs: env.OVERDUE_SWEEP_INTERVAL_MS,
   },
+  autoRepay: {
+    enabled: env.AUTO_REPAY_ENABLED === 'true',
+  },
 } as const;
+
+export function isAutoRepayEnabled(): boolean {
+  return process.env.AUTO_REPAY_ENABLED === 'true';
+}
 
 export type AppConfig = typeof config;
