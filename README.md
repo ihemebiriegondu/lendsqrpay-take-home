@@ -110,6 +110,44 @@ Pages under `web/app` compose templates and organisms. Data fetching lives in `w
 
 The browser never sees the JWT. `app/api/session` exchanges credentials for an httpOnly cookie, and `app/api/backend/[...path]` forwards requests to the API with the token attached. `proxy.ts` redirects signed-out visitors to `/login`.
 
+## Database design
+
+A user has one wallet. The wallet is the account money moves through. Loans, repayments, transfers, and funding events all point at that wallet. `ledger_entries` stores each movement against `wallet_id` (and an optional counterparty wallet). The wallet balance is the sum of those rows. The ledger column is not a foreign key. The other links below are.
+
+`loans.schedule` is JSON: one object per instalment, with the due date, principal, interest, amount, and what has been paid. Late fees are not stored only in that JSON. Each Lagos day of fees is a row in `late_fee_accruals`, unique on the loan, the instalment number, and the date. An auto-repay collection is a row in `auto_repay_attempts`, unique on the loan, the instalment number, and the slot time.
+
+```mermaid
+erDiagram
+  users ||--|| wallets : has
+  users ||--o{ loans : borrows
+  users ||--o{ notifications : receives
+  users ||--o{ idempotency_keys : replays
+  users ||--o{ idempotency_claims : holds
+  wallets ||--o{ ledger_entries : records
+  wallets ||--o{ loans : funds
+  wallets ||--o{ repayments : pays
+  wallets ||--o{ funding_events : receives
+  wallets ||--o{ transfers : "sends or receives"
+  loans ||--o{ repayments : collects
+  loans ||--o{ late_fee_accruals : accrues
+  loans ||--o{ auto_repay_attempts : attempts
+  loans ||--o{ notifications : mentions
+```
+
+`idempotency_keys` stores the response for a transfer key. `idempotency_claims` is the in-flight lock for that same key, so a repeat while the first request is open gets `409`.
+
+## Design decisions
+
+The product rules in the next section were already true. Two decisions were added on top of them. The full write-up is `DESIGN.md`. Ticket notes are in `FIXES.md`.
+
+**Late fees.** An instalment is on time for the whole of its Lagos due date. From the next Lagos day, it accrues 0.5% of the principal still unpaid on that instalment, half up to the kobo, and stops at 20% of the instalment amount. The fee is its own charge. It is not folded into principal. A payment clears unpaid fees, then interest, then principal, and finishes the oldest instalment before the next.
+
+The fee is one row per instalment per Lagos day, not a number kept only in the schedule JSON. The unique key makes a second run on the same Lagos day a no-op, and the row records the unpaid principal, the rate, and the kobo charged. The JSON stays so the previous API can keep reading `loans.schedule`. New repayment columns start with a default of 0. `npm run migrate -- contract` drops those defaults only after that API is drained.
+
+**Auto-repay.** Collection is off unless `AUTO_REPAY_ENABLED=true`. On the due date the slots are 08:00, 14:00, and 20:00 Lagos. Later days are 08:00 only. The sweep takes the latest slot that is already due, and it takes the oldest unpaid instalment. One attempt row is inserted before any money moves. Two workers can insert it. The database keeps one. The debit commits with the row marked `debited`. Applying that money to the instalment is a second transaction. A crash in between resumes from `debited` and does not debit again. A manual repayment in that gap is applied first, and any unused debit is credited back.
+
+The 08:00 run against 20,000 due instalments is `api/scripts/measure-auto-repay.ts`. The result is `api/benchmarks/auto-repay-20000.txt`: 20,000 collected in 1.32 minutes. Before this runs for every borrower, the 08:00 burst should leave the same 15 minute loop that marks loans overdue. That loop is what a slow debit would block.
+
 ## Conventions and contracts
 
 These are rules the rest of the business relies on. Changes must keep them true.
