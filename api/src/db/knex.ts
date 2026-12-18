@@ -15,6 +15,7 @@ export function createKnexConfig(overrides: Partial<Knex.MySql2ConnectionConfig>
       supportBigNumbers: true,
       charset: 'utf8mb4',
       allowPublicKeyRetrieval: !config.isProduction,
+      ...(config.db.ssl ? { ssl: { rejectUnauthorized: true } } : {}),
       ...overrides,
     } as Knex.MySql2ConnectionConfig,
     pool: config.db.pool,
