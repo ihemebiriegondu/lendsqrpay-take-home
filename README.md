@@ -29,6 +29,8 @@ Then open http://localhost:3000 and sign in.
 
 Every seeded user has the same password. Re-running `make seed` resets the data.
 
+The public site runs the API with auto-repay turned on, so the switch and the next collection time are live. Taking the money is a separate worker, `npm run dev:worker`. That process is not part of the free host. Locally, `make up` starts it. The collection behaviour is covered by the auto-repay tests, and the 08:00 timing is in `api/benchmarks/auto-repay-20000.txt`.
+
 ### Without Docker
 
 ```bash
